@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portail CAN / CNA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab instrument, precise and calm, for 1st-year BTS students
+   IDEA: the front panel of a bench oscilloscope + spectrum analyser
+   PICTURE: a large live scope trace (analog vs samples vs DAC staircase) with the spectrum under it
+   COLOUR and TYPE: UIMM navy dominant, dark red accent on samples and key figures; Space Grotesk + Inter
+   LAYOUT: navy header band; scope + spectrum left, control panel right; samples table below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1222);--ink:light-dark(#14213a,#e6ebf4);--navy:#0B2D5B;--red:light-dark(#9B1B30,#e2556b);
+--panel:light-dark(#eef2f8,#121d33);--line:light-dark(#c7cfdd,#2a3856);--mute:light-dark(#5b6478,#9aa6bd);--trace:light-dark(#0B2D5B,#8fb2ff);--orig:light-dark(#a3acbd,#5d6a86);--scope:light-dark(#fbfcfe,#060d1a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.05;text-wrap:balance}
+header{background:var(--navy);color:#fff;padding:22px max(4vw,16px) 18px}
+header h1{font-size:clamp(26px,3.4vw,38px)}
+header p{margin:6px 0 14px;color:#c9d4ea;max-width:70ch}
+.src{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{font:600 14px Inter,sans-serif;border:1px solid #4a6a9e;background:transparent;color:#fff;border-radius:999px;padding:0 16px;min-height:40px;cursor:pointer}
+.chip[aria-pressed=true]{background:#9B1B30;border-color:#9B1B30}
+.chip:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f2b8c2;outline-offset:2px}
+label.file{display:inline-flex;align-items:center}
+label.file input{position:absolute;opacity:0;width:1px;height:1px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;padding:22px max(4vw,16px);max-width:1400px;margin:auto}
+.fig{position:relative;background:var(--scope);border:1px solid var(--line);border-radius:10px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+#scopeBox{height:clamp(280px,42vh,440px)}
+.fq{margin-top:18px;background:var(--panel);border-radius:10px;padding:14px}
+.fqbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:6px;font-size:14px}
+.fqbar h2{font-size:18px;margin-right:auto}
+.fqbar label{display:flex;gap:6px;align-items:center}
+select{font:15px Inter,sans-serif;min-height:36px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:0 6px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:600 14px Inter,sans-serif;border:0;background:var(--bg);color:var(--ink);min-height:36px;padding:0 12px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--navy);color:#fff}
+.fqlab{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:14px;font-weight:600;margin:10px 2px 4px}
+.fqlab i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.fqlab output{color:var(--red);font-family:"Space Grotesk",sans-serif;white-space:nowrap}
+.fig.sp{height:210px;cursor:crosshair}
+.alias{margin:12px 2px 4px;font-size:15px;min-height:22px}.alias b{color:var(--red)}
+.hint{margin:0 2px;font-size:13px;color:var(--mute)}
+.fftset{margin:6px 0 4px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--bg)}
+.fftset summary{font-weight:600;font-size:14px;cursor:pointer;min-height:30px;display:flex;align-items:center}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px;margin-top:6px}
+.fgrid label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mute)}
+.fgrid select{width:100%;color:var(--ink)}
+.finfo{margin:10px 0 2px;font-size:14px}.finfo b{color:var(--red);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin:8px 2px 0}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.win{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:10px;font-size:14px}
+.win label{display:flex;gap:8px;align-items:center}
+aside{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border-radius:10px;padding:16px}
+.card h2{font-size:17px;margin-bottom:10px}
+.ctl{margin-bottom:14px}.ctl:last-child{margin-bottom:0}
+.ctl .top{display:flex;justify-content:space-between;font-size:14px;font-weight:600}
+.ctl output{font-family:"Space Grotesk",sans-serif;color:var(--red);font-size:17px;white-space:nowrap}
+input[type=range]{width:100%;height:32px;accent-color:#9B1B30}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.presets button{font:13px Inter,sans-serif;min-height:34px;padding:0 10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer}
+.check{display:flex;gap:10px;align-items:center;font-size:14px;min-height:36px}
+.check input{width:20px;height:20px;accent-color:#9B1B30}
+.play{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.play button{min-height:46px;border:0;border-radius:8px;font:600 15px Inter,sans-serif;cursor:pointer;color:#fff;background:var(--navy)}
+.play #pConv{background:#9B1B30}.play #pStop{grid-column:1/-1;background:transparent;color:var(--ink);border:1px solid var(--line)}
+.play button.on{box-shadow:0 0 0 3px #f2b8c2}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.read div{background:var(--bg);border-radius:8px;padding:8px 10px}
+.read b{display:block;font:700 20px "Space Grotesk",sans-serif;color:var(--navy);white-space:nowrap}
+:root[data-theme=dark] .read b{color:#8fb2ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .read b{color:#8fb2ff}}
+.read span{font-size:12.5px;color:var(--mute)}
+.read .big{grid-column:1/-1}.read .big b{font-size:26px;color:var(--red)}
+#status{font-size:14px;color:var(--mute);min-height:21px;margin-top:8px}
+#warn{color:var(--red);font-weight:600}
+section.band{padding:0 max(4vw,16px) 36px;max-width:1400px;margin:auto}
+section h2{font-size:22px;margin:8px 0 10px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{background:var(--navy);color:#fff;font-weight:600}
+td.bin{font-family:ui-monospace,Menlo,monospace;color:var(--red)}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:18px}
+.notes p{margin:0;background:var(--panel);border-radius:10px;padding:14px;font-size:15px}
+.notes b{color:var(--red)}
+
+.ind{max-width:1400px;margin:0 auto 22px;padding:0 max(4vw,16px)}
+.ind[hidden]{display:none}
+.indin{background:var(--panel);border-radius:10px;padding:16px;display:grid;grid-template-columns:minmax(0,0.95fr) minmax(0,1.5fr) minmax(0,0.95fr);gap:18px}
+.ind h2{font-size:20px;margin:0 0 4px}
+.ind .sub{color:var(--mute);font-size:14px;margin:0 0 12px}
+.ind label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute);margin-bottom:10px}
+.ind label.f select{width:100%;color:var(--ink)}
+.ind .pre{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.ind .pre button{font:600 13px Inter,sans-serif;min-height:38px;text-align:left;padding:0 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;cursor:pointer}
+.ind table td:first-child,.ind table th:first-child{text-align:left}
+.ind th,.ind td{white-space:normal;padding:7px 8px}
+.ind table td b{font-family:"Space Grotesk",sans-serif}
+.zone{display:inline-block;min-width:28px;text-align:center;border-radius:5px;color:#fff;font-weight:700;padding:1px 6px}
+.andon{display:flex;gap:14px;align-items:center;margin:4px 0 12px}
+.andon i{width:44px;height:44px;border-radius:50%;background:var(--line);opacity:.35;border:2px solid rgba(0,0,0,.15)}
+.andon i.on{opacity:1;background:currentColor;box-shadow:0 0 18px currentColor}
+.diag{font-size:15px;margin:0 0 10px}.diag b{color:var(--red)}
+.ind .how{font-size:13.5px;color:var(--mute);margin:0}
+@media(max-width:1000px){.indin{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fig.sp{height:180px}.read b{font-size:18px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Portail de conversion CAN / CNA</h1>
+  <p>Choisissez un son, réglez la fréquence d'échantillonnage Fe et le nombre de bits N, puis comparez l'original et le signal converti : à l'écran et à l'oreille.</p>
+  <div class="src" id="src" role="group" aria-label="Source du signal">
+    <button class="chip" data-s="guitare" aria-pressed="true">Guitare</button>
+    <button class="chip" data-s="batterie">Batterie</button>
+    <button class="chip" data-s="sinus">Sinus 440 Hz</button>
+    <button class="chip" data-s="deux">1 kHz + 5 kHz</button>
+    <button class="chip" data-s="carre">Carré 220 Hz</button>
+    <button class="chip" data-s="chirp">Balayage 50 Hz → 20 kHz</button>
+    <button class="chip" data-s="cnc">Broche CNC (vibration)</button>
+    <label class="chip file" id="fileLbl">Fichier MP3 / WAV…<input type="file" id="file" accept="audio/*,.mp3,.wav,.ogg,.m4a"></label>
+  </div>
+</header>
+
+<main>
+  <div>
+    <div class="fig" id="scopeBox"><canvas id="scope" aria-label="Signal original, échantillons et sortie du CNA"></canvas></div>
+    <div class="legend"><span><i style="background:var(--orig)"></i>Original (après gain)</span><span><i style="background:var(--trace)"></i>Sortie CNA</span><span><i style="background:var(--red);height:8px;width:8px;border-radius:50%"></i>Échantillons quantifiés</span><span><i style="background:var(--line)"></i>Niveaux de quantification</span></div>
+    <div class="win">
+      <label>Fenêtre <select id="span"><option value="2">2 ms</option><option value="5">5 ms</option><option value="10" selected>10 ms</option><option value="20">20 ms</option><option value="50">50 ms</option><option value="200">200 ms</option></select></label>
+      <label style="flex:1;min-width:220px">Position <input type="range" id="pos" min="0" max="1000" value="120"></label>
+      <output id="posOut">0,00 s</output>
+    </div>
+    <div class="fq">
+      <div class="fqbar">
+        <h2>Analyse fréquentielle</h2>
+        <div class="seg" id="mode" role="group" aria-label="Type d'affichage"><button data-m="spec" aria-pressed="true">Spectre</button><button data-m="sgram" aria-pressed="false">Spectrogramme</button></div>
+        <label>Axe <select id="axis"><option value="lin">linéaire</option><option value="log">logarithmique</option></select></label>
+        <label>Jusqu'à <select id="fmax"><option value="0">Fs carte / 2</option><option value="20000">20 kHz</option><option value="10000">10 kHz</option><option value="5000">5 kHz</option><option value="2000">2 kHz</option><option value="1000">1 kHz</option><option value="500">500 Hz</option></select></label>
+        <label>Sortie <select id="after"><option value="y">CNA + lissage</option><option value="zoh">CNA brut (escalier)</option></select></label>
+      </div>
+      <details class="fftset" open><summary>Réglages de l'analyse (FFT)</summary>
+        <div class="fgrid">
+          <label>Taille FFT (N)<select id="nfft"><option>512</option><option>1024</option><option>2048</option><option selected>4096</option><option>8192</option><option>16384</option><option>32768</option><option>65536</option></select></label>
+          <label>Fenêtre<select id="wtype"><option value="hann">Hann</option><option value="rect">Rectangulaire</option><option value="hamming">Hamming</option><option value="blackman">Blackman-Harris</option><option value="flattop">Flat-top</option></select></label>
+          <label>Moyennes<select id="avg"><option>1</option><option>2</option><option>4</option><option selected>6</option><option>8</option><option>16</option></select></label>
+          <label>Recouvrement<select id="ovl"><option value="0">0 %</option><option value="50" selected>50 %</option><option value="75">75 %</option></select></label>
+          <label>Début (span)<select id="fmin"><option value="0">0 Hz</option><option value="50">50 Hz</option><option value="100">100 Hz</option><option value="500">500 Hz</option><option value="1000">1 kHz</option><option value="2000">2 kHz</option><option value="5000">5 kHz</option></select></label>
+          <label>Dynamique<select id="dr"><option value="60">60 dB</option><option value="90">90 dB</option><option value="110" selected>110 dB</option><option value="140">140 dB</option></select></label>
+          <label>Tracé<select id="style"><option value="auto">auto</option><option value="courbe">courbe</option><option value="raies">raies (barres)</option></select></label>
+        </div>
+        <p class="finfo" id="fftInfo"></p>
+      </details>
+      <div class="fqlab"><span><i style="background:var(--orig)"></i>Avant conversion · entrée du CAN</span><output id="pkA"></output></div>
+      <div class="fig sp" id="fA"><canvas id="cA" aria-label="Spectre avant conversion"></canvas></div>
+      <div class="fqlab"><span><i style="background:var(--trace)"></i>Après conversion · sortie du CNA</span><output id="pkB"></output></div>
+      <div class="fig sp" id="fB"><canvas id="cB" aria-label="Spectre après conversion"></canvas></div>
+      <p class="alias" id="alias"></p>
+      <p class="hint">Survolez un graphe pour lire la fréquence. Zone teintée en rouge = au-delà de Fe/2 : ce qui s'y trouve à l'entrée sera replié. Le spectre est calculé à partir de la position choisie sous l'oscilloscope. Plus N est grand, plus les raies sont fines (Δf = Fs/N) mais plus la durée analysée est longue.</p>
+    </div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>Réglages du convertisseur</h2>
+      <div class="ctl"><div class="top"><span>Fréquence d'échantillonnage Fe</span><output id="feOut"></output></div>
+        <input type="range" id="fe" min="0" max="1000" value="700" aria-label="Fréquence d'échantillonnage">
+        <div class="presets" id="presets"><button data-f="4000">4 k</button><button data-f="8000">8 k</button><button data-f="11025">11,025 k</button><button data-f="22050">22,05 k</button><button data-f="44100">44,1 k</button></div></div>
+      <div class="ctl"><div class="top"><span>Résolution N</span><output id="nOut"></output></div>
+        <input type="range" id="bits" min="1" max="16" value="8" aria-label="Nombre de bits"></div>
+      <div class="ctl"><div class="top"><span>Gain d'entrée (plage utilisée)</span><output id="gOut"></output></div>
+        <input type="range" id="gain" min="-30" max="12" value="0" aria-label="Gain en dB"></div>
+      <label class="check"><input type="checkbox" id="aa">Filtre anti-repliement (avant le CAN)</label>
+      <label class="check"><input type="checkbox" id="lp" checked>Filtre de lissage (après le CNA)</label>
+    </div>
+    <div class="card">
+      <div class="play"><button id="pOrig">▶ Original</button><button id="pConv">▶ Converti</button><button id="pStop">■ Stop</button></div>
+      <div id="status">Chargement…</div>
+    </div>
+    <div class="card">
+      <h2>Mesures</h2>
+      <div class="read">
+        <div class="big"><span>Rapport signal / bruit mesuré</span><b id="rSnr">–</b><span id="rSnrT"></span></div>
+        <div><span>Nyquist Fe/2</span><b id="rNyq">–</b></div>
+        <div><span>Niveaux 2ᴺ</span><b id="rLev">–</b></div>
+        <div><span>Quantum q (PE 3,3 V)</span><b id="rQ">–</b></div>
+        <div><span>Octets / échantillon</span><b id="rOct">–</b></div>
+        <div><span>Débit brut N × Fe</span><b id="rRate">–</b></div>
+        <div><span>Volume pour 1 minute</span><b id="rVol">–</b></div>
+      </div>
+      <div id="warn" role="status"></div>
+    </div>
+  </aside>
+</main>
+
+<section class="ind" id="ind" hidden aria-label="Cas industriel : maintenance prédictive">
+  <div class="indin">
+    <div>
+      <h2>Cas industriel : maintenance prédictive</h2>
+      <p class="sub">Accéléromètre sur la broche d'une machine CNC. Choisissez un défaut, sa gravité, puis le convertisseur.</p>
+      <label class="f">Défaut simulé<select id="cDef"><option value="aucun">Aucun (broche saine)</option><option value="balourd">Balourd</option><option value="desal">Désalignement</option><option value="roul">Roulement usé</option></select></label>
+      <label class="f">Gravité du défaut : <output id="cSevOut">50 %</output><input type="range" id="cSev" min="0" max="100" value="50" aria-label="Gravité du défaut"></label>
+      <label class="f">Vitesse de broche<select id="cRpm"><option value="3000">3 000 tr/min (50 Hz)</option><option value="6000" selected>6 000 tr/min (100 Hz)</option><option value="12000">12 000 tr/min (200 Hz)</option></select></label>
+      <label class="f">Plage de l'accéléromètre (pleine échelle)<select id="cRange"><option value="2">±2 g</option><option value="4" selected>±4 g</option><option value="8">±8 g</option><option value="16">±16 g</option></select></label>
+      <div class="pre" id="cPre">
+        <button data-fe="1600" data-n="16">IMU interne du Tab5 · Fe 1,6 kHz · 16 bits</button>
+        <button data-fe="4000" data-n="16">Accéléromètre type ADXL355 · Fe 4 kHz · 16 bits</button>
+        <button data-fe="12800" data-n="16">Chaîne industrielle · Fe 12,8 kHz · 16 bits</button>
+      </div>
+    </div>
+    <div>
+      <div class="scroll"><table>
+        <thead><tr><th>Indicateur</th><th>Avant conversion<br>(capteur)</th><th>Après conversion<br>(vu par le Tab5)</th></tr></thead>
+        <tbody id="cTab"></tbody>
+      </table></div>
+      <p class="how" id="cInfo" style="margin-top:10px"></p>
+    </div>
+    <div>
+      <h2 style="font-size:17px">Décision</h2>
+      <div class="andon" aria-label="Pile lumineuse"><i id="l1" style="color:#2e9d5b"></i><i id="l2" style="color:#d9902a"></i><i id="l3" style="color:#c0392b"></i></div>
+      <p class="diag" id="cDiag"></p>
+      <p class="how">Vert : fonctionnement normal · Orange : intervention à planifier · Rouge : arrêt conseillé. La zone ISO 20816-3 utilise la vitesse vibratoire efficace entre 10 Hz et 1 kHz (machine moyenne sur support rigide : A ≤ 1,4 · B ≤ 2,8 · C ≤ 4,5 mm/s · D au-delà). Le kurtosis détecte les chocs d'un roulement que la vitesse ne voit pas. Signaux simulés, valeurs pédagogiques.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <h2>Premiers échantillons de la fenêtre</h2>
+  <div class="scroll"><table><thead><tr><th>n</th><th>t (ms)</th><th>Valeur échantillonnée</th><th>Code (déc.)</th><th>Binaire (compl. à 2)</th><th>Hexa</th><th>Tension CNA (V)</th></tr></thead><tbody id="tbody"></tbody></table></div>
+  <div class="notes">
+    <p><b>Repliement.</b> Choisissez le balayage, décochez le filtre anti-repliement et mettez Fe à 8 kHz : au-delà de 4 kHz, la note « redescend » au lieu de monter.</p>
+    <p><b>Quantification.</b> Sur la guitare, descendez N à 4 puis 2 bits : un bruit granuleux apparaît. Chaque bit retiré coûte environ 6 dB de SNR.</p>
+    <p><b>Plage.</b> Baissez le gain à −24 dB : le signal n'utilise plus qu'une petite partie des niveaux, le SNR chute. Montez-le à +10 dB : saturation.</p>
+    <p><b>Maintenance prédictive.</b> Choisissez « Broche CNC », un roulement usé à 60 %, puis comparez « IMU interne du Tab5 » et « Chaîne industrielle » : avec Fe = 1,6 kHz, les chocs disparaissent et la pile reste verte.</p>
+    <p><b>Calibrage.</b> Le convertisseur est bipolaire : pleine échelle ±1 (soit ±1,65 V pour PE = 3,3 V). Les codes vont de −2ᴺ⁻¹ à 2ᴺ⁻¹ − 1.</p>
+  </div>
+  <p style="font-size:13px;color:var(--mute)">Sons intégrés synthétisés dans la page (guitare par algorithme de Karplus-Strong, batterie de synthèse). Fichier importé : 30 premières secondes, converties en mono, traitées localement dans votre navigateur.</p>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const AC = window.AudioContext || window.webkitAudioContext;
+const ctx = new AC();
+const SR = ctx.sampleRate;
+const fmt = (v, d = 0) => v.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
+const fHz = f => f >= 1000 ? (f / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 3 }) + ' kHz' : fmt(f) + ' Hz';
+
+/* ---------- built-in sounds ---------- */
+function norm(a) { let m = 0; for (const v of a) m = Math.max(m, Math.abs(v)); if (m > 0) for (let i = 0; i < a.length; i++) a[i] *= 0.9 / m; return a; }
+function rand() { return Math.random() * 2 - 1; }
+function pluck(out, t0, f, amp, decay = 0.996) {
+  const N = Math.round(SR / f), buf = new Float32Array(N); for (let i = 0; i < N; i++) buf[i] = rand();
+  let s = Math.round(t0 * SR), len = Math.min(out.length - s, SR * 3), prev = 0;
+  for (let i = 0; i < len; i++) { const k = i % N, v = buf[k]; out[s + i] += v * amp; const nv = decay * 0.5 * (v + prev); prev = v; buf[k] = nv; }
+}
+function gen(name) {
+  const d = name === 'chirp' ? 6 : 5, n = Math.round(d * SR), a = new Float32Array(n);
+  if (name === 'sinus') for (let i = 0; i < n; i++) a[i] = Math.sin(2 * Math.PI * 440 * i / SR);
+  if (name === 'deux') for (let i = 0; i < n; i++) a[i] = 0.6 * Math.sin(2 * Math.PI * 1000 * i / SR) + 0.4 * Math.sin(2 * Math.PI * 5000 * i / SR);
+  if (name === 'carre') for (let i = 0; i < n; i++) a[i] = Math.sin(2 * Math.PI * 220 * i / SR) >= 0 ? 1 : -1;
+  if (name === 'chirp') { const f0 = 50, f1 = 20000, k = Math.log(f1 / f0) / d; for (let i = 0; i < n; i++) { const t = i / SR; a[i] = Math.sin(2 * Math.PI * f0 * (Math.exp(k * t) - 1) / k); } }
+  if (name === 'guitare') {
+    const strum = [82.41, 110, 146.83, 196, 246.94, 329.63];
+    strum.forEach((f, i) => pluck(a, 0.05 + i * 0.03, f, 0.5));
+    const mel = [[329.63, 1.3], [392, 1.6], [440, 1.9], [493.88, 2.2], [587.33, 2.5], [493.88, 2.8], [440, 3.1], [392, 3.4]];
+    mel.forEach(([f, t]) => pluck(a, t, f, 0.6, 0.995));
+    [110, 164.81, 220, 277.18, 329.63].forEach((f, i) => pluck(a, 3.8 + i * 0.03, f, 0.45));
+  }
+  if (name === 'batterie') {
+    const beat = 0.25; let lp = 0;
+    for (let b = 0; b * beat < d - 0.3; b++) {
+      const s0 = Math.round(b * beat * SR);
+      if (b % 4 === 0 || b % 8 === 6) { let ph = 0; for (let i = 0; i < 0.35 * SR && s0 + i < n; i++) { const t = i / SR; ph += 2 * Math.PI * (45 + 110 * Math.exp(-t * 30)) / SR; a[s0 + i] += Math.sin(ph) * Math.exp(-t * 9); } }
+      if (b % 4 === 2) for (let i = 0; i < 0.22 * SR && s0 + i < n; i++) { const t = i / SR; a[s0 + i] += (0.6 * rand() + 0.4 * Math.sin(2 * Math.PI * 190 * t)) * Math.exp(-t * 18) * 0.8; }
+      for (let i = 0; i < 0.06 * SR && s0 + i < n; i++) { const r = rand(); lp += 0.5 * (r - lp); a[s0 + i] += (r - lp) * Math.exp(-i / SR * 60) * 0.35; }
+    }
+  }
+  return norm(a);
+}
+
+/* ---------- DSP ---------- */
+async function lowpass(x, fc) {
+  const off = new OfflineAudioContext(1, x.length, SR);
+  const b = off.createBuffer(1, x.length, SR); b.copyToChannel(x, 0);
+  const s = off.createBufferSource(); s.buffer = b; let node = s;
+  for (const q of [0.5098, 0.6013, 0.9000, 2.5629]) { const f = off.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = fc; f.Q.value = 20 * Math.log10(q); node.connect(f); node = f; }
+  node.connect(off.destination); s.start();
+  return (await off.startRendering()).getChannelData(0).slice();
+}
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } }
+  }
+}
+function spectrum(x, start, n = 4096) {
+  const re = new Float64Array(n), im = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const v = x[start + i] || 0; re[i] = v * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1))); }
+  fft(re, im); const out = new Float32Array(n / 2);
+  for (let i = 0; i < n / 2; i++) out[i] = 20 * Math.log10(Math.hypot(re[i], im[i]) / (n / 4) + 1e-9);
+  return out;
+}
+
+/* ---------- state ---------- */
+const st = { src: null, srcName: 'Guitare', x: null, s: null, codes: null, v: null, y: null, Fe: 22050, N: 8, gain: 1 };
+const feFromSlider = v => Math.round(200 * Math.pow(SR / 200, v / 1000));
+const sliderFromFe = f => Math.round(1000 * Math.log(f / 200) / Math.log(SR / 200));
+$('fe').value = sliderFromFe(22050);
+
+let job = 0;
+async function process() {
+  if (!st.src) return;
+  const my = ++job; $('status').textContent = 'Conversion en cours…';
+  const Fe = st.Fe, N = st.N, src = st.src, len = src.length;
+  const x = new Float32Array(len); for (let i = 0; i < len; i++) x[i] = src[i] * st.gain;
+  const xa = ($('aa').checked && Fe < SR * 0.95) ? await lowpass(x, Fe * 0.45) : x;
+  const M = Math.floor((len - 1) * Fe / SR) + 1, s = new Float32Array(M);
+  for (let n = 0; n < M; n++) { const p = n * SR / Fe, i = Math.floor(p), f = p - i; s[n] = xa[i] * (1 - f) + (xa[i + 1] ?? xa[i]) * f; }
+  const q = 2 / 2 ** N, lo = -(2 ** (N - 1)), hi = 2 ** (N - 1) - 1;
+  const codes = new Int32Array(M), v = new Float32Array(M); let ps = 0, pe = 0, clip = 0;
+  for (let n = 0; n < M; n++) { let c = Math.floor(s[n] / q); if (c > hi || c < lo) clip++; c = Math.min(hi, Math.max(lo, c)); codes[n] = c; v[n] = (c + 0.5) * q; ps += s[n] ** 2; pe += (v[n] - s[n]) ** 2; }
+  let y = new Float32Array(len); for (let i = 0; i < len; i++) y[i] = v[Math.min(M - 1, Math.floor(i * Fe / SR))];
+  const zoh = y;
+  if ($('lp').checked && Fe < SR * 0.9) y = await lowpass(y, Fe * 0.45);
+  if (my !== job) return;
+  Object.assign(st, { x, s, codes, v, y, zoh, clip: clip / M, snr: 10 * Math.log10(ps / Math.max(pe, 1e-20)) });
+  readouts(); draw(); table(); updateIndustrial();
+  $('status').textContent = `${st.srcName} · ${fmt(len / SR, 1)} s · carte son à ${fHz(SR)}`;
+  if (playing === 'conv') play('conv', true);
+}
+
+function readouts() {
+  const { Fe, N } = st;
+  $('feOut').textContent = fHz(Fe); $('nOut').textContent = N + ' bit' + (N > 1 ? 's' : '');
+  $('gOut').textContent = (st.gain >= 1 ? '+' : '') + fmt(20 * Math.log10(st.gain), 0) + ' dB';
+  $('rNyq').textContent = fHz(Fe / 2); $('rLev').textContent = fmt(2 ** N);
+  const qmv = 3300 / 2 ** N; $('rQ').textContent = qmv >= 1 ? fmt(qmv, qmv < 10 ? 2 : 1) + ' mV' : fmt(qmv * 1000, 1) + ' µV';
+  const oct = Math.ceil(N / 8); $('rOct').textContent = oct;
+  $('rRate').textContent = N * Fe >= 1e6 ? fmt(N * Fe / 1e6, 2) + ' Mbit/s' : fmt(N * Fe / 1000, 1) + ' kbit/s';
+  const vol = oct * Fe * 60; $('rVol').textContent = vol >= 1e6 ? fmt(vol / 1e6, 2) + ' Mo' : fmt(vol / 1e3, 0) + ' ko';
+  if (st.snr !== undefined) { $('rSnr').textContent = fmt(st.snr, 1) + ' dB'; $('rSnrT').textContent = 'théorie (sinus pleine échelle) : ' + fmt(6.02 * N + 1.76, 1) + ' dB'; }
+  $('warn').textContent = st.clip > 0.001 ? `Saturation : ${fmt(st.clip * 100, 1)} % des échantillons sont écrêtés` : '';
+}
+
+/* ---------- drawing ---------- */
+function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888'; }
+function color(n) { const d = document.createElement('i'); d.style.color = `var(${n})`; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; }
+function prep(cv) { const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1; cv.width = r.width * dpr; cv.height = r.height * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, r.width, r.height]; }
+function winStart() { const len = st.x ? st.x.length : 1, span = +$('span').value / 1000 * SR; return Math.floor(+$('pos').value / 1000 * Math.max(0, len - span - 14336)); }
+
+function draw() {
+  if (!st.x) return;
+  const C = { orig: color('--orig'), tr: color('--trace'), red: color('--red'), line: color('--line'), mute: color('--mute') };
+  let [g, W, H] = prep($('scope'));
+  const span = Math.round(+$('span').value / 1000 * SR), a = winStart(), L = 46, B = 26, pw = W - L - 10, ph = H - B - 12;
+  const X = i => L + (i - a) / span * pw, Y = v => 12 + (1 - (v + 1.15) / 2.3) * ph;
+  $('posOut').textContent = fmt(a / SR, 2) + ' s';
+  g.font = '12px Inter,sans-serif'; g.fillStyle = C.mute;
+  if (2 ** st.N <= 64) { g.strokeStyle = C.line; g.lineWidth = 1; const q = 2 / 2 ** st.N; for (let k = 0; k <= 2 ** st.N; k++) { const yy = Y(-1 + k * q); g.beginPath(); g.moveTo(L, yy); g.lineTo(L + pw, yy); g.stroke(); } }
+  g.strokeStyle = C.red; g.setLineDash([5, 4]); [1, -1].forEach(v => { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(L + pw, Y(v)); g.stroke(); }); g.setLineDash([]);
+  [1, 0, -1].forEach(v => g.fillText(v === 0 ? '0' : (v > 0 ? '+PE' : '−PE'), 4, Y(v) + 4));
+  g.fillText('0 ms', L, H - 8); const tl = fmt(+$('span').value) + ' ms'; g.fillText(tl, L + pw - g.measureText(tl).width, H - 8);
+  const line = (arr, col, w) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); const step = Math.max(1, Math.floor(span / pw / 2)); for (let i = a; i <= a + span; i += step) { const p = [X(i), Y(arr[i] ?? 0)]; i === a ? g.moveTo(...p) : g.lineTo(...p); } g.stroke(); };
+  g.save(); g.beginPath(); g.rect(L, 4, pw, H - B - 4); g.clip();
+  line(st.x, C.orig, 1.5);
+  line($('lp').checked ? st.y : st.zoh, C.tr, 2.2);
+  const n0 = Math.ceil(a * st.Fe / SR), n1 = Math.floor((a + span) * st.Fe / SR);
+  if (n1 - n0 < 400) { g.fillStyle = C.red; const r = n1 - n0 < 80 ? 4 : 2.5; for (let n = n0; n <= n1; n++) { g.beginPath(); g.arc(X(n * SR / st.Fe), Y(st.v[n]), r, 0, 7); g.fill(); } }
+  g.restore();
+
+  drawFreq();
+}
+
+/* ---------- frequency analysis ---------- */
+let hoverF = null, hoverT = null, fmode = 'spec';
+const sgCache = {}, winCache = {};
+const opt = () => ({ nf: +$('nfft').value, win: $('wtype').value, K: +$('avg').value, ov: +$('ovl').value, dr: +$('dr').value, style: $('style').value, fmin: +$('fmin').value });
+function windowFn(type, N) {
+  const key = type + N; if (winCache[key]) return winCache[key];
+  const w = new Float64Array(N), c = 2 * Math.PI / (N - 1);
+  for (let i = 0; i < N; i++) { const x = c * i;
+    w[i] = type === 'rect' ? 1 : type === 'hamming' ? 0.54 - 0.46 * Math.cos(x)
+      : type === 'blackman' ? 0.35875 - 0.48829 * Math.cos(x) + 0.14128 * Math.cos(2 * x) - 0.01168 * Math.cos(3 * x)
+      : type === 'flattop' ? 0.21557895 - 0.41663158 * Math.cos(x) + 0.277263158 * Math.cos(2 * x) - 0.083578947 * Math.cos(3 * x) + 0.006947368 * Math.cos(4 * x)
+      : 0.5 - 0.5 * Math.cos(x); }
+  let s1 = 0, s2 = 0; for (const v of w) { s1 += v; s2 += v * v; }
+  return winCache[key] = { w, s1, enbw: N * s2 / (s1 * s1) };
+}
+function specAvg(x, want) {
+  const o = opt(), N = o.nf, W = windowFn(o.win, N), hop = Math.max(1, Math.round(N * (1 - o.ov / 100)));
+  const K = Math.max(1, Math.min(o.K, Math.floor((x.length - N) / hop) + 1));
+  const start = Math.max(0, Math.min(want, x.length - N - (K - 1) * hop));
+  const acc = new Float64Array(N / 2);
+  for (let k = 0; k < K; k++) { const re = new Float64Array(N), im = new Float64Array(N), s0 = start + k * hop;
+    for (let i = 0; i < N; i++) re[i] = (x[s0 + i] || 0) * W.w[i];
+    fft(re, im); for (let i = 0; i < N / 2; i++) acc[i] += (re[i] ** 2 + im[i] ** 2) / K; }
+  const db = new Float32Array(N / 2), norm = (W.s1 / 2) ** 2;
+  for (let i = 0; i < N / 2; i++) db[i] = 10 * Math.log10(acc[i] / norm + 1e-14);
+  return { db, K, start, padded: x.length < N, enbw: W.enbw };
+}
+function peak(db, N) {
+  let m = Math.max(1, Math.ceil(20 * N / SR)); for (let i = m; i < db.length - 1; i++) if (db[i] > db[m]) m = i;
+  const a = db[m - 1], b = db[m], c = db[m + 1], d = (a - c) / (2 * (a - 2 * b + c) || 1);
+  return { f: (m + (isFinite(d) && Math.abs(d) < 1 ? d : 0)) * SR / N, db: b };
+}
+function sgram(x) {
+  const o = opt(), N = Math.min(o.nf, 8192), W = windowFn(o.win, N), cols = 600, hop = Math.max(1, Math.floor((x.length - N) / cols)), out = new Float32Array(cols * N / 2), norm = (W.s1 / 2) ** 2;
+  for (let c = 0; c < cols; c++) { const re = new Float64Array(N), im = new Float64Array(N), s0 = c * hop;
+    for (let i = 0; i < N; i++) re[i] = (x[s0 + i] || 0) * W.w[i];
+    fft(re, im); for (let i = 0; i < N / 2; i++) out[c * N / 2 + i] = 10 * Math.log10((re[i] ** 2 + im[i] ** 2) / norm + 1e-14); }
+  return { data: out, cols, bins: N / 2 };
+}
+const fTop = () => { const v = +$('fmax').value; return v ? Math.min(v, SR / 2) : SR / 2; };
+const fBot = () => { const b = opt().fmin, t = fTop(); return Math.min(b, t * 0.9); };
+const isLog = () => $('axis').value === 'log';
+function fx(f) { const top = fTop(), bot = fBot(); if (isLog()) { const lo = Math.max(bot, 10); return Math.log(Math.max(f, lo) / lo) / Math.log(top / lo); } return (f - bot) / (top - bot); }
+function fInv(u) { const top = fTop(), bot = fBot(); if (isLog()) { const lo = Math.max(bot, 10); return lo * Math.pow(top / lo, u); } return bot + u * (top - bot); }
+function ticks() { const top = fTop(), bot = fBot();
+  if (isLog()) return [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].filter(f => f >= Math.max(bot, 10) && f <= top);
+  const span = top - bot, steps = [50, 100, 200, 500, 1000, 2000, 5000, 10000]; const s = steps.find(v => span / v <= 6) || 10000;
+  const r = []; for (let f = Math.ceil(bot / s) * s; f <= top; f += s) r.push(f); return r; }
+const kfmt = f => f >= 1000 ? (f / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' k' : String(f);
+const hz = f => f >= 1000 ? fmt(f / 1000, 2) + ' kHz' : fmt(f, f < 10 ? 2 : 1) + ' Hz';
+function cmap(t, C) { const stops = [C.bg, [74, 111, 165], [155, 27, 48], [242, 184, 194]]; t = Math.min(1, Math.max(0, t)) * 3; const i = Math.min(2, Math.floor(t)), u = t - i, A = stops[i], B = stops[i + 1]; return [A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]; }
+function rgb(s) { const m = s.match(/\d+/g); return m ? m.slice(0, 3).map(Number) : [255, 255, 255]; }
+
+function panel(id, arr, out) {
+  const C = { orig: color('--orig'), tr: color('--trace'), red: color('--red'), line: color('--line'), mute: color('--mute'), ink: color('--ink'), bg: rgb(color('--scope')) };
+  const [g, W, H] = prep($(id)), P = 48, B = 22, pw = W - P - 10, ph = H - B - 10, top = fTop(), bot = fBot(), o = opt();
+  const X = f => P + fx(f) * pw, nyq = st.Fe / 2;
+  g.font = '12px Inter,sans-serif';
+  if (fmode === 'spec') {
+    const Y = db => 10 + Math.min(1, Math.max(0, -db / o.dr)) * ph;
+    if (nyq < top) { const x0 = Math.max(P, X(nyq)); g.fillStyle = C.red; g.globalAlpha = 0.07; g.fillRect(x0, 10, P + pw - x0, ph); g.globalAlpha = 1; }
+    g.strokeStyle = C.line; g.fillStyle = C.mute; g.lineWidth = 1;
+    const dstep = o.dr > 100 ? 30 : o.dr > 70 ? 20 : 10;
+    for (let db = 0; db >= -o.dr; db -= dstep) { g.beginPath(); g.moveTo(P, Y(db)); g.lineTo(P + pw, Y(db)); g.stroke(); g.fillText(db + ' dB', 2, Y(db) + 4); }
+    const R = specAvg(arr, winStart()), db = R.db, N = o.nf, df = SR / N;
+    const i0 = Math.max(1, Math.floor(bot / df)), i1 = Math.min(db.length - 1, Math.ceil(top / df));
+    const col = id === 'cA' ? C.orig : C.tr;
+    g.save(); g.beginPath(); g.rect(P, 10, pw, ph); g.clip();
+    const bars = o.style === 'raies' || (o.style === 'auto' && i1 - i0 < pw / 3);
+    if (bars) { g.strokeStyle = id === 'cA' ? C.mute : C.tr; g.lineWidth = Math.max(1, Math.min(4, pw / (i1 - i0) * 0.5)); g.beginPath();
+      for (let i = i0; i <= i1; i++) { const x = X(i * df); g.moveTo(x, 10 + ph); g.lineTo(x, Y(db[i])); } g.stroke(); }
+    else { g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath(); const stepPx = (i1 - i0) / pw;
+      if (stepPx > 2 && !isLog()) { for (let px = 0; px <= pw; px++) { const a = Math.floor(i0 + px * stepPx), b2 = Math.floor(i0 + (px + 1) * stepPx); let m = -999; for (let i = a; i < b2 && i < db.length; i++) m = Math.max(m, db[i]); const p = [P + px, Y(m)]; px ? g.lineTo(...p) : g.moveTo(...p); } }
+      else for (let i = i0; i <= i1; i++) { const p = [X(i * df), Y(db[i])]; i === i0 ? g.moveTo(...p) : g.lineTo(...p); }
+      g.stroke(); }
+    g.restore();
+    const pk = peak(db, N); out.textContent = 'pic : ' + hz(pk.f) + ' (' + fmt(pk.db, 1) + ' dB)';
+    if (pk.f <= top && pk.f >= bot) { g.fillStyle = C.red; g.beginPath(); g.arc(X(pk.f), Y(pk.db), 5, 0, 7); g.fill(); }
+    if (hoverF !== null && hoverF <= top && hoverF >= bot) { const i = Math.round(hoverF / df), hx = X(hoverF);
+      g.strokeStyle = C.ink; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(hx, 10); g.lineTo(hx, 10 + ph); g.stroke(); g.globalAlpha = 1;
+      const t = hz(i * df) + ' · ' + fmt(db[i] ?? -200, 1) + ' dB'; g.fillStyle = C.ink; const w = g.measureText(t).width; g.fillText(t, Math.min(hx + 6, P + pw - w), 24); }
+    panel.last = panel.last || {}; panel.last[id] = pk;
+    if (id === 'cA') { const nl = i1 - i0 + 1, tacq = N / SR, rbw = R.enbw * df;
+      $('fftInfo').innerHTML = `Δf = <b>${hz(df)}</b> · RBW ≈ <b>${hz(rbw)}</b> · durée analysée T = <b>${fmt(tacq * 1000, tacq < 1 ? 1 : 0)} ms</b>${R.K > 1 ? ' (× ' + R.K + ' moyennes)' : ''} · <b>${fmt(nl)}</b> raies affichées` + (R.padded ? ' · <span style="color:var(--red)">signal plus court que la FFT : complété par des zéros</span>' : '') + (R.K < o.K ? ` · <span style="color:var(--red)">son trop court pour ${o.K} moyennes</span>` : ''); }
+  } else {
+    const key = id + job + JSON.stringify([o.nf, o.win]) + (id === 'cB' ? $('after').value : '');
+    if (!sgCache[key]) { for (const k in sgCache) if (k.startsWith(id)) delete sgCache[k]; sgCache[key] = sgram(arr); }
+    const S = sgCache[key], img = g.createImageData(Math.max(1, Math.round(pw)), Math.max(1, Math.round(ph)));
+    for (let yy = 0; yy < img.height; yy++) { const f = fInv(1 - yy / img.height), b = Math.min(S.bins - 1, Math.round(f / (SR / 2) * S.bins));
+      for (let xx = 0; xx < img.width; xx++) { const c = Math.floor(xx / img.width * S.cols), v = S.data[c * S.bins + b], [r, gg, bb] = cmap((v + o.dr) / o.dr, C), q = (yy * img.width + xx) * 4;
+        img.data[q] = r; img.data[q + 1] = gg; img.data[q + 2] = bb; img.data[q + 3] = 255; } }
+    const tmp = document.createElement('canvas'); tmp.width = img.width; tmp.height = img.height; tmp.getContext('2d').putImageData(img, 0, 0);
+    g.drawImage(tmp, P, 10, pw, ph);
+    const Yf = f => 10 + (1 - fx(f)) * ph, dur = arr.length / SR;
+    g.fillStyle = C.mute; for (const f of ticks()) if (f > 0) g.fillText(kfmt(f), 4, Yf(f) + 4);
+    g.fillText('0 s', P, H - 5); const tl = fmt(dur, 1) + ' s'; g.fillText(tl, P + pw - g.measureText(tl).width, H - 5);
+    const wx = P + winStart() / arr.length * pw; g.strokeStyle = C.ink; g.globalAlpha = 0.6; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(wx, 10); g.lineTo(wx, 10 + ph); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    if (nyq < top && nyq > bot) { g.strokeStyle = C.red; g.lineWidth = 2; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(P, Yf(nyq)); g.lineTo(P + pw, Yf(nyq)); g.stroke(); g.setLineDash([]); g.fillStyle = C.red; g.fillText('Fe/2', P + pw - 34, Yf(nyq) - 5); }
+    if (hoverF !== null && hoverT !== null) { const t = hz(hoverF) + ' · ' + fmt(hoverT, 2) + ' s'; g.fillStyle = C.ink; g.fillText(t, P + 6, 24); }
+    out.textContent = 'horizontal : temps · vertical : fréquence';
+    if (id === 'cA') { const N = Math.min(o.nf, 8192); $('fftInfo').innerHTML = `Spectrogramme : FFT ${N} points → Δf = <b>${hz(SR / N)}</b>, résolution temporelle ≈ <b>${fmt(N / SR * 1000, 0)} ms</b>` + (o.nf > 8192 ? ' (FFT limitée à 8192 en spectrogramme)' : ''); }
+    return;
+  }
+  g.fillStyle = C.mute; for (const f of ticks()) g.fillText(kfmt(f), Math.min(X(f) - 8, W - 30), H - 5);
+  if (nyq < top && nyq > bot) { g.strokeStyle = C.red; g.lineWidth = 2; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(X(nyq), 10); g.lineTo(X(nyq), 10 + ph); g.stroke(); g.setLineDash([]); g.fillStyle = C.red; g.fillText('Fe/2', X(nyq) + 40 > W ? X(nyq) - 36 : X(nyq) + 5, H - B - 2); }
+}
+
+function drawFreq() {
+  if (!st.x) return;
+  const after = $('after').value === 'zoh' ? st.zoh : st.y;
+  panel('cA', st.x, $('pkA')); panel('cB', after, $('pkB'));
+  const al = $('alias');
+  if (fmode !== 'spec' || !panel.last) { al.textContent = fmode === 'spec' ? '' : 'La ligne pointillée verticale indique la position de la fenêtre ; la ligne rouge, Fe/2. Avec le balayage sans anti-repliement, la trace « rebondit » sur Fe/2.'; return; }
+  const fa = panel.last.cA.f, fb = panel.last.cB.f, Fe = st.Fe;
+  if (fa < Fe / 2) al.innerHTML = `Pic d'entrée <b>${hz(fa)}</b> &lt; Fe/2 = ${fHz(Fe / 2)} : Shannon respecté, la fréquence est conservée (pic de sortie : <b>${hz(fb)}</b>).`;
+  else { const k = Math.round(fa / Fe), fapp = Math.abs(fa - k * Fe);
+    al.innerHTML = `Pic d'entrée <b>${hz(fa)}</b> &gt; Fe/2 = ${fHz(Fe / 2)} : repliement ! Fréquence apparente attendue |${hz(fa)} − ${k} × ${fHz(Fe)}| = <b>${hz(fapp)}</b>. Pic mesuré en sortie : <b>${hz(fb)}</b>.` + ($('aa').checked ? ' (Le filtre anti-repliement atténue ce pic.)' : ''); }
+}
+function hover(e) {
+  const cv = e.currentTarget, r = cv.getBoundingClientRect(), P = 48, pw = r.width - P - 10, ph = r.height - 32;
+  const u = (e.clientX - r.left - P) / pw, v = (e.clientY - r.top - 10) / ph;
+  if (fmode === 'spec') { hoverF = u >= 0 && u <= 1 ? fInv(u) : null; hoverT = null; }
+  else if (u < 0 || u > 1 || v < 0 || v > 1) { hoverF = null; hoverT = null; } else { hoverF = fInv(1 - v); hoverT = u * st.x.length / SR; }
+  drawFreq();
+}
+
+function table() {
+  const n0 = Math.ceil(winStart() * st.Fe / SR), N = st.N, mask = 2 ** N;
+  const rows = []; for (let n = n0; n < Math.min(n0 + 8, st.v.length); n++) {
+    const c = st.codes[n], u = (c + mask) % mask;
+    rows.push(`<tr><td>${n}</td><td>${fmt(n / st.Fe * 1000, 3)}</td><td>${fmt(st.s[n], 4)}</td><td>${c}</td><td class="bin">${u.toString(2).padStart(N, '0')}</td><td>0x${u.toString(16).toUpperCase().padStart(Math.ceil(N / 4), '0')}</td><td>${fmt(st.v[n] * 1.65, 4)}</td></tr>`);
+  }
+  $('tbody').innerHTML = rows.join('');
+}
+
+/* ---------- audio playback ---------- */
+let player = null, playing = null, t0 = 0, off0 = 0;
+function stop() { if (player) { player.onended = null; try { player.stop(); } catch (e) {} } player = null; playing = null; $('pOrig').classList.remove('on'); $('pConv').classList.remove('on'); }
+function play(which, keepPos = false) {
+  if (!st.x) return; const pos = keepPos && playing ? (ctx.currentTime - t0 + off0) : 0; stop();
+  ctx.resume().catch(() => {});
+  const data = which === 'orig' ? st.x : st.y, b = ctx.createBuffer(1, data.length, SR);
+  const c = new Float32Array(data.length); for (let i = 0; i < c.length; i++) c[i] = Math.max(-1, Math.min(1, data[i]));
+  b.copyToChannel(c, 0); player = ctx.createBufferSource(); player.buffer = b; player.connect(ctx.destination);
+  off0 = pos % (data.length / SR); t0 = ctx.currentTime; player.start(0, off0); playing = which;
+  $(which === 'orig' ? 'pOrig' : 'pConv').classList.add('on');
+  player.onended = () => stop();
+}
+
+
+/* ---------- cas industriel : broche CNC ---------- */
+function genCNC() {
+  const def = $('cDef').value, sev = +$('cSev').value / 100, fr = +$('cRpm').value / 60, range = +$('cRange').value;
+  const d = 5, n = Math.round(d * SR), a = new Float32Array(n);
+  let a1 = 0.08, a2 = 0.025, a3 = 0.008, imp = 0;
+  if (def === 'balourd') a1 += 0.7 * sev;
+  if (def === 'desal') { a2 += 0.9 * sev; a3 += 0.25 * sev; a1 += 0.05 * sev; }
+  if (def === 'roul') { imp = 1.6 * sev; a1 += 0.03 * sev; }
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 * 2 - 1; };
+  for (let i = 0; i < n; i++) { const t = i / SR, w = 2 * Math.PI * fr * t;
+    a[i] = a1 * Math.sin(w) + a2 * Math.sin(2 * w + 0.4) + a3 * Math.sin(3 * w + 1.1) + 0.02 * rnd(); }
+  if (imp > 0) {
+    const bpfo = 3.57 * fr, L = Math.round(0.006 * SR), h = new Float32Array(L);
+    for (let k = 0; k < L; k++) { const t = k / SR; h[k] = Math.exp(-t * 1500) * Math.sin(2 * Math.PI * 3000 * t); }
+    for (let tk = 0.002; tk < d; tk += 1 / bpfo * (1 + 0.01 * rnd())) {
+      const i0 = Math.round(tk * SR), amp = imp * (0.75 + 0.25 * Math.cos(2 * Math.PI * fr * tk));
+      for (let k = 0; k < L && i0 + k < n; k++) a[i0 + k] += amp * h[k];
+    }
+  }
+  for (let i = 0; i < n; i++) a[i] /= range;
+  return a;
+}
+function indicators(arr, fs, scale) {
+  const n = arr.length; let m = 0; for (const v of arr) m += v; m /= n;
+  let s2 = 0, s4 = 0, pk = 0;
+  for (const v0 of arr) { const v = (v0 - m) * scale; s2 += v * v; s4 += v ** 4; pk = Math.max(pk, Math.abs(v)); }
+  const rms = Math.sqrt(s2 / n), kurt = s4 / n / ((s2 / n) ** 2 || 1);
+  let N = 256; while (N * 2 <= Math.min(n / 2, fs) && N < 32768) N *= 2;
+  const W = windowFn('hann', N), hop = N / 2, K = Math.max(1, Math.floor((n - N) / hop) + 1), psd = new Float64Array(N / 2);
+  let w2 = 0; for (const v of W.w) w2 += v * v;
+  for (let k = 0; k < K; k++) { const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = ((arr[k * hop + i] || 0) - m) * scale * W.w[i];
+    fft(re, im); for (let i = 1; i < N / 2; i++) psd[i] += 2 * (re[i] ** 2 + im[i] ** 2) / (fs * w2) / K; }
+  const df = fs / N, fr = +$('cRpm').value / 60; let v2 = 0;
+  for (let i = 1; i < N / 2; i++) { const f = i * df; if (f >= 10 && f <= 1000) v2 += psd[i] * df * (9.81 / (2 * Math.PI * f)) ** 2; }
+  const band = f0 => { let p = 0; const c = Math.round(f0 / df); for (let i = Math.max(1, c - 3); i <= Math.min(N / 2 - 1, c + 3); i++) p += psd[i] * df; return Math.sqrt(2 * p); };
+  return { rms, pk, crest: pk / (rms || 1), kurt, v: Math.sqrt(v2) * 1000, a1: band(fr), a2: 2 * fr < fs / 2 ? band(2 * fr) : 0 };
+}
+const ZC = { A: '#2e9d5b', B: '#4A6FA5', C: '#d9902a', D: '#c0392b' };
+const isoZone = v => v <= 1.4 ? 'A' : v <= 2.8 ? 'B' : v <= 4.5 ? 'C' : 'D';
+function updateIndustrial() {
+  if (!st.cnc || !st.v) return;
+  const range = +$('cRange').value;
+  const B = indicators(st.src, SR, range), A = indicators(st.v, st.Fe, range / st.gain);
+  const zb = isoZone(B.v), za = isoZone(A.v), f = (x, d = 2) => fmt(x, d);
+  const rows = [
+    ['Accélération RMS', f(B.rms * 1000, 0) + ' mg', f(A.rms * 1000, 0) + ' mg'],
+    ['Valeur crête', f(B.pk, 2) + ' g', f(A.pk, 2) + ' g'],
+    ['Facteur de crête', f(B.crest, 1), f(A.crest, 1)],
+    ['Kurtosis (chocs si > 4)', f(B.kurt, 1), f(A.kurt, 1)],
+    ['Vitesse RMS 10 Hz – 1 kHz', f(B.v, 2) + ' mm/s', f(A.v, 2) + ' mm/s'],
+    ['Zone ISO 20816-3', `<span class="zone" style="background:${ZC[zb]}">${zb}</span>`, `<span class="zone" style="background:${ZC[za]}">${za}</span>`],
+  ];
+  $('cTab').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td><td><b>${r[2]}</b></td></tr>`).join('');
+  const shock = A.kurt > 4, lvl = za === 'D' || A.kurt > 8 ? 3 : (za === 'C' || shock) ? 2 : 1;
+  ['l1', 'l2', 'l3'].forEach((id, i) => $(id).classList.toggle('on', i + 1 === lvl));
+  let msg;
+  if (shock) msg = 'Chocs répétés détectés : <b>défaut de roulement probable</b>.';
+  else if (za === 'C' || za === 'D') msg = A.a2 > A.a1 ? 'Vibration élevée à 2× la rotation : <b>désalignement probable</b>.' : 'Vibration élevée à la rotation : <b>balourd probable</b>.';
+  else msg = 'Pas de défaut détecté par le Tab5 : <b>fonctionnement normal</b>.';
+  const truth = { aucun: 'aucun', balourd: 'balourd', desal: 'désalignement', roul: 'roulement usé' }[$('cDef').value];
+  const sevv = +$('cSev').value;
+  if ($('cDef').value === 'roul' && sevv > 0 && !shock && B.kurt > 4) msg += ' <br>Attention : le défaut existe (kurtosis capteur = ' + f(B.kurt, 1) + ') mais la conversion l\'a <b>effacé</b>. Vérifiez Fe, N et la plage.';
+  $('cDiag').innerHTML = msg + `<br><span style="font-size:13px;color:var(--mute)">Défaut réellement simulé : ${truth}${$('cDef').value !== 'aucun' ? ' (' + sevv + ' %)' : ''}.</span>`;
+  const qmg = 2 * range / st.gain / 2 ** st.N * 1000;
+  $('cInfo').innerHTML = `Ce que voit le Tab5 : Fe = ${fHz(st.Fe)}, fmax utile ≈ Fe / 2,56 = ${fHz(Math.round(st.Fe / 2.56))}, N = ${st.N} bits, un code = ${qmg >= 1 ? fmt(qmg, 1) + ' mg' : fmt(qmg * 1000, 0) + ' µg'}. Défauts de roulement : chocs et résonance vers 3 kHz.`;
+}
+
+/* ---------- sources ---------- */
+const names = { guitare: 'Guitare', batterie: 'Batterie', sinus: 'Sinus 440 Hz', deux: '1 kHz + 5 kHz', carre: 'Carré 220 Hz', chirp: 'Balayage 50 Hz → 20 kHz', cnc: 'Broche CNC' };
+function select(btn) { document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === btn)); }
+$('src').addEventListener('click', e => {
+  const b = e.target.closest('button[data-s]'); if (!b) return;
+  stop(); select(b); st.cnc = b.dataset.s === 'cnc'; $('ind').hidden = !st.cnc;
+  st.src = st.cnc ? genCNC() : gen(b.dataset.s); st.srcName = names[b.dataset.s]; process();
+  if (st.cnc) $('ind').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+});
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return; stop(); $('status').textContent = 'Décodage du fichier…';
+  try {
+    const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+    const n = Math.min(buf.length, 30 * SR), mono = new Float32Array(n);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels; }
+    st.cnc = false; $('ind').hidden = true; st.src = norm(mono); st.srcName = f.name; select($('fileLbl')); $('fileLbl').setAttribute('aria-pressed', 'true'); process();
+  } catch (err) { $('status').textContent = 'Fichier illisible par le navigateur : essayez un MP3 ou un WAV.'; }
+  e.target.value = '';
+});
+
+/* ---------- controls ---------- */
+let tm; const later = () => { clearTimeout(tm); tm = setTimeout(process, 120); };
+$('fe').addEventListener('input', () => { st.Fe = feFromSlider(+$('fe').value); readouts(); later(); });
+$('bits').addEventListener('input', () => { st.N = +$('bits').value; readouts(); later(); });
+$('gain').addEventListener('input', () => { st.gain = 10 ** (+$('gain').value / 20); readouts(); later(); });
+$('presets').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.Fe = Math.min(SR, +b.dataset.f); $('fe').value = sliderFromFe(st.Fe); readouts(); process(); });
+['aa', 'lp'].forEach(id => $(id).addEventListener('change', process));
+$('span').addEventListener('change', () => { draw(); table(); });
+$('pos').addEventListener('input', () => { draw(); table(); });
+$('pOrig').addEventListener('click', () => play('orig'));
+$('pConv').addEventListener('click', () => play('conv'));
+$('pStop').addEventListener('click', stop);
+const regen = () => { if (!st.cnc) return; stop(); st.src = genCNC(); later(); };
+['cDef', 'cRpm', 'cRange'].forEach(id => $(id).addEventListener('change', regen));
+$('cSev').addEventListener('input', () => { $('cSevOut').textContent = $('cSev').value + ' %'; regen(); });
+$('cPre').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  st.Fe = Math.min(SR, +b.dataset.fe); $('fe').value = sliderFromFe(st.Fe); st.N = +b.dataset.n; $('bits').value = st.N; $('aa').checked = true;
+  const r = b.dataset.r || '4'; if ($('cRange').value !== r) { $('cRange').value = r; st.src = genCNC(); } readouts(); process(); });
+
+$('mode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; fmode = b.dataset.m; document.querySelectorAll('#mode button').forEach(x => x.setAttribute('aria-pressed', x === b)); hoverF = null; drawFreq(); });
+['axis', 'fmax', 'after', 'nfft', 'wtype', 'avg', 'ovl', 'fmin', 'dr', 'style'].forEach(id => $(id).addEventListener('change', drawFreq));
+['cA', 'cB'].forEach(id => { $(id).addEventListener('pointermove', hover); $(id).addEventListener('pointerleave', () => { hoverF = null; hoverT = null; drawFreq(); }); });
+const ro = new ResizeObserver(() => draw()); ro.observe($('scopeBox')); ro.observe($('fA'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+st.Fe = feFromSlider(+$('fe').value); st.N = 8; readouts();
+st.src = gen('guitare'); process();
+}
+</script>
+</body>
+</html>
